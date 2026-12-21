@@ -24,16 +24,44 @@ st.markdown("""
     }
     .corp-header {
         display: flex; align-items: center; gap: 14px;
-        padding: 10px 0 18px 0; border-bottom: 2px solid #0077FF; margin-bottom: 18px;
+        padding: 10px 0 18px 0; border-bottom: 2px solid #0077FF; margin-bottom: 20px;
     }
     .corp-title { font-size: 24px; font-weight: 700; color: #111827; margin: 0; letter-spacing: -0.3px; }
     .corp-sub { font-size: 13px; font-weight: 500; color: #6B7280; margin: 0; }
-    .stTabs [data-baseweb="tab-list"] { gap: 8px; }
-    .stTabs [data-baseweb="tab"] {
-        background-color: #F4F8FF; border-radius: 6px 6px 0 0; padding: 8px 16px; color: #1E3A8A; font-weight: 500;
+    
+    /* Контейнер вкладок */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 10px;
+        padding: 6px 4px 12px 4px;
+        border-bottom: none !important;
     }
+    /* Убираем стандартную красную линию под активной вкладкой */
+    .stTabs [data-baseweb="tab-highlight"] {
+        display: none !important;
+    }
+    /* Неактивные вкладки: закругленные с легкой тенью */
+    .stTabs [data-baseweb="tab"] {
+        background-color: #F4F8FF;
+        border-radius: 14px !important;
+        padding: 10px 20px !important;
+        color: #1E3A8A;
+        font-weight: 500;
+        border: 1px solid #DBEAFE;
+        box-shadow: 0 2px 6px rgba(0, 119, 255, 0.08);
+        transition: all 0.2s ease;
+    }
+    .stTabs [data-baseweb="tab"]:hover {
+        background-color: #E0EEFF;
+        transform: translateY(-1px);
+    }
+    /* Активная синяя вкладка: объемная с глубокой тенью */
     .stTabs [aria-selected="true"] {
-        background-color: #0077FF !important; color: #FFFFFF !important; font-weight: 600;
+        background-color: #0077FF !important;
+        color: #FFFFFF !important;
+        font-weight: 600;
+        border: 1px solid #0077FF;
+        box-shadow: 0 6px 14px rgba(0, 119, 255, 0.35) !important;
+        transform: translateY(-1px);
     }
 </style>
 <div class="corp-header">
@@ -48,6 +76,7 @@ st.markdown("""
     </div>
 </div>
 """, unsafe_allow_html=True)
+
 
 TZ_COLS = ["Комнат_СП54", "Тип_СП54", "Тип_планировки", "От", "До", "Доля_ТЗ_%", "Категория"]
 OPR_COLS = ["Секция", "Описание_этажа", "Множитель_этажей", "Тип_планировки", "Площадь_1кв", "Кв_на_этаже"]
