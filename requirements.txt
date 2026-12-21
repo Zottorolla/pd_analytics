@@ -1,4 +1,6 @@
 streamlit
 pandas
+numpy
 pdfplumber
 openpyxl
+python-pptx
