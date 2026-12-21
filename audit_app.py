@@ -245,9 +245,33 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
     prs.save(out)
     return out.getvalue()
 
+
+def style_pastel_table(df, pct_cols, diff_cols):
+    from matplotlib.colors import LinearSegmentedColormap
+    pastel_cmap = LinearSegmentedColormap.from_list("corp_pastel", ["#DCEBFF", "#FFFFFF", "#FADBD8"])
+
+    def highlight_nonzero(s):
+        if s.name not in pct_cols:
+            return [""] * len(s)
+        styled = pd.Series([""] * len(s), index=s.index)
+        nz_mask = s > 0
+        if nz_mask.any():
+            nz_vals = s[nz_mask]
+            vmin, vmax = 0.0, max(nz_vals.max(), 1.0)
+            norm = (nz_vals - vmin) / (vmax - vmin)
+            for idx, val in norm.items():
+                r, g, b, _ = pastel_cmap(val)
+                hex_c = f"#{int(r*255):02x}{int(g*255):02x}{int(b*255):02x}"
+                styled[idx] = f"background-color: {hex_c}; color: #111827;"
+        styled[~nz_mask] = "background-color: #FFFFFF; color: #9CA3AF;"
+        return styled.tolist()
+
+    fmt_dict = {c: "{:.1f}" for c in pct_cols + diff_cols}
+    return df.style.apply(highlight_nonzero, axis=0).format(fmt_dict)
+
 def build_styled_excel(df_detail, df_sp54, df_avg_lots):
     output = BytesIO()
-    color_rule = ColorScaleRule(start_type="min", start_color="5A8AC6", mid_type="percentile", mid_value=50, mid_color="FFFFFF", end_type="max", end_color="F8696B")
+    color_rule = ColorScaleRule(start_type="min", start_color="DCEBFF", mid_type="percentile", mid_value=50, mid_color="FFFFFF", end_type="max", end_color="FADBD8")
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df_detail.to_excel(writer, sheet_name="Детальный_аудит", index=False)
         if not df_avg_lots.empty:
@@ -653,7 +677,8 @@ with tab5:
 
         st.markdown("##### 1. Детальное сравнение в долях % (Коммерческий формат + Диапазон площадей)")
         pct_cols = [c for c in report_df.columns if "%" in c and "Откл" not in c]
-        st.dataframe(report_df.style.background_gradient(cmap="coolwarm", subset=pct_cols).format("{:.1f}", subset=pct_cols), use_container_width=True)
+        diff_cols = [c for c in report_df.columns if "Откл" in c]
+        st.dataframe(style_pastel_table(report_df, pct_cols, diff_cols), use_container_width=True)
 
         sp54_tz = pd.DataFrame()
         if show_pd_sp54 and not st.session_state["df_pd"].empty:
@@ -669,7 +694,7 @@ with tab5:
                 piv = (pd.crosstab(df_pd["Комнат_СП54"], df_pd["Проект"], normalize="columns") * 100).round(1).reset_index()
                 sp54_tz = sp54_tz.merge(piv, on="Комнат_СП54", how="left")
             sp54_pct = [c for c in sp54_tz.columns if c != "Комнат_СП54"]
-            st.dataframe(sp54_tz.style.background_gradient(cmap="coolwarm", subset=sp54_pct).format("{:.1f}", subset=sp54_pct), use_container_width=True)
+            st.dataframe(style_pastel_table(sp54_tz, sp54_pct, []), use_container_width=True)
 
         st.markdown("##### 3. Автоматические выводы аудита")
         tol = st.session_state.get("tolerance", 2.0)
@@ -678,7 +703,10 @@ with tab5:
             diff_lot = avg_opr - avg_tz
             lot_msg = f"Средний лот ОПР ({avg_opr:.2f} м²) {'выше' if diff_lot > 0 else 'ниже'} планового по ТЗ ({avg_tz:.2f} м²) на {abs(diff_lot):.2f} м²."
             insights_for_slides.append(lot_msg)
-            st.warning(f"📏 **{lot_msg}**") if abs(diff_lot) > 1.5 else st.success(f"📏 **{lot_msg}** (в пределах нормы).")
+            if abs(diff_lot) > 1.5:
+                st.warning(f"📏 **{lot_msg}**")
+            else:
+                st.success(f"📏 **{lot_msg}** (в пределах нормы).")
 
         if "Откл_ОПР_от_ТЗ_(п.п.)" in report_df.columns:
             bad_tz = report_df[report_df["Откл_ОПР_от_ТЗ_(п.п.)"].abs() > tol]
