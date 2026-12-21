@@ -46,6 +46,27 @@ def to_excel_bytes(df, sheet_name="Данные"):
         df.to_excel(writer, sheet_name=sheet_name, index=False)
     return buf.getvalue()
 
+def parse_tz_excel(uploaded_file):
+    raw = pd.read_excel(uploaded_file, header=None)
+    itogo_rows = raw.index[raw.apply(lambda r: r.astype(str).str.contains("ИТОГО", case=False, na=False).any(), axis=1)].tolist()
+    if itogo_rows:
+        start_row = itogo_rows[0] + 1
+        df = raw.iloc[start_row:, [0, 1, 3, 4, 5, 6]].copy()
+        df.columns = TZ_COLS
+        df["Комнат_СП54"] = df["Комнат_СП54"].ffill()
+        df["Тип_СП54"] = df["Тип_СП54"].ffill().astype(str).apply(lambda s: re.sub(r"\s*\(.*?\)", "", s).strip())
+        df["Формат"] = df["Формат"].ffill().astype(str).str.strip()
+        df["От"] = pd.to_numeric(df["От"], errors="coerce")
+        df["До"] = pd.to_numeric(df["До"], errors="coerce")
+        df["Доля_ТЗ_%"] = pd.to_numeric(df["Доля_ТЗ_%"], errors="coerce").fillna(0.0)
+        if 0 < df["Доля_ТЗ_%"].max() <= 1.0:
+            df["Доля_ТЗ_%"] = (df["Доля_ТЗ_%"] * 100).round(1)
+        df = df.dropna(subset=["От", "До"]).reset_index(drop=True)
+        df["Комнат_СП54"] = pd.to_numeric(df["Комнат_СП54"], errors="coerce").fillna(1).astype(int)
+        return df[TZ_COLS]
+    uploaded_file.seek(0)
+    return pd.read_excel(uploaded_file).ffill()
+
 def parse_pd_pdf(uploaded_file, project_name):
     rows = []
     with pdfplumber.open(uploaded_file) as pdf:
@@ -111,20 +132,14 @@ def extract_flats_from_har(har_file, zh_name, room_map, status_map):
     return df[["ЖК", "Полный_тип", "Площадь", "Статус_мод"]].dropna(subset=["Площадь"])
 
 def add_white_slide_chrome(slide, title_text, site_name, page_num):
-    BLUE = RGBColor(0x00, 0x77, 0xFF)
-    DARK = RGBColor(0x11, 0x18, 0x27)
-    MUTED = RGBColor(0x6B, 0x72, 0x80)
-
+    BLUE, DARK, MUTED = RGBColor(0x00, 0x77, 0xFF), RGBColor(0x11, 0x18, 0x27), RGBColor(0x6B, 0x72, 0x80)
     top_line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.5), Inches(0.28), Inches(0.6), Inches(0.06))
     top_line.fill.solid()
     top_line.fill.fore_color.rgb = BLUE
     top_line.line.fill.background()
-
     tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.38), Inches(12.3), Inches(0.55))
     p = tb.text_frame.paragraphs[0]
-    p.text = title_text
-    p.font.name, p.font.size, p.font.bold, p.font.color.rgb = "Montserrat", Pt(20), True, DARK
-
+    p.text, p.font.name, p.font.size, p.font.bold, p.font.color.rgb = title_text, "Montserrat", Pt(20), True, DARK
     ft = slide.shapes.add_textbox(Inches(0.5), Inches(7.05), Inches(12.3), Inches(0.35))
     pf = ft.text_frame.paragraphs[0]
     pf.text = f"самолет   |   Площадка «{site_name}»   |   Слайд {page_num}"
@@ -132,24 +147,15 @@ def add_white_slide_chrome(slide, title_text, site_name, page_num):
 
 def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
     prs = Presentation()
-    prs.slide_width = Inches(13.333)
-    prs.slide_height = Inches(7.5)
-    BLUE_MAIN = RGBColor(0x00, 0x77, 0xFF)
-    BLUE_CARD = RGBColor(0x19, 0x85, 0xFF)
-    WHITE = RGBColor(0xFF, 0xFF, 0xFF)
-    DARK = RGBColor(0x11, 0x18, 0x27)
-    LIGHT_BG = RGBColor(0xF4, 0xF8, 0xFF)
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    BLUE_MAIN, BLUE_CARD = RGBColor(0x00, 0x77, 0xFF), RGBColor(0x19, 0x85, 0xFF)
+    WHITE, DARK, LIGHT_BG = RGBColor(0xFF, 0xFF, 0xFF), RGBColor(0x11, 0x18, 0x27), RGBColor(0xF4, 0xF8, 0xFF)
 
     s1 = prs.slides.add_slide(prs.slide_layouts[6])
     s1.background.fill.solid()
     s1.background.fill.fore_color.rgb = BLUE_MAIN
-
-    for shape_type, x, y, w, h in [
-        (MSO_SHAPE.RECTANGLE, 0, 0, 0.85, 6.0),
-        (MSO_SHAPE.ROUNDED_RECTANGLE, 8.6, 0.65, 4.1, 1.8),
-        (MSO_SHAPE.RECTANGLE, 9.9, 3.2, 3.433, 2.5),
-    ]:
-        sh = s1.shapes.add_shape(shape_type, Inches(x), Inches(y), Inches(w), Inches(h))
+    for stype, x, y, w, h in [(MSO_SHAPE.RECTANGLE, 0, 0, 0.85, 6.0), (MSO_SHAPE.ROUNDED_RECTANGLE, 8.6, 0.65, 4.1, 1.8), (MSO_SHAPE.RECTANGLE, 9.9, 3.2, 3.433, 2.5)]:
+        sh = s1.shapes.add_shape(stype, Inches(x), Inches(y), Inches(w), Inches(h))
         sh.fill.solid()
         sh.fill.fore_color.rgb = BLUE_CARD
         sh.line.fill.background()
@@ -158,32 +164,20 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
     tf = tb.text_frame
     tf.word_wrap = True
     p1 = tf.paragraphs[0]
-    p1.text = meta["pres_title"]
-    p1.font.name, p1.font.size, p1.font.bold, p1.font.color.rgb = "Montserrat", Pt(34), True, WHITE
-
+    p1.text, p1.font.name, p1.font.size, p1.font.bold, p1.font.color.rgb = meta["pres_title"], "Montserrat", Pt(34), True, WHITE
     p2 = tf.add_paragraph()
-    p2.text = meta["city"]
-    p2.font.name, p2.font.size, p2.font.bold, p2.font.color.rgb = "Montserrat", Pt(18), True, WHITE
-    p2.space_after = Pt(22)
-
+    p2.text, p2.font.name, p2.font.size, p2.font.bold, p2.font.color.rgb, p2.space_after = meta["city"], "Montserrat", Pt(18), True, WHITE, Pt(22)
     p3 = tf.add_paragraph()
-    p3.text = meta["version"]
-    p3.font.name, p3.font.size, p3.font.bold, p3.font.italic, p3.font.color.rgb = "Montserrat", Pt(16), True, True, WHITE
+    p3.text, p3.font.name, p3.font.size, p3.font.bold, p3.font.italic, p3.font.color.rgb = meta["version"], "Montserrat", Pt(16), True, True, WHITE
 
-    tb_foot = s1.shapes.add_textbox(Inches(0.5), Inches(6.25), Inches(8.5), Inches(0.9))
-    pf = tb_foot.text_frame.paragraphs[0]
-    pf.text = f"❯   {meta['dept']}\n      {meta['dt']}"
-    pf.font.name, pf.font.size, pf.font.bold, pf.font.color.rgb = "Montserrat", Pt(14), True, WHITE
-
-    tb_logo = s1.shapes.add_textbox(Inches(9.4), Inches(6.2), Inches(3.5), Inches(0.9))
-    pl = tb_logo.text_frame.paragraphs[0]
-    pl.text = "самолет"
-    pl.font.name, pl.font.size, pl.font.bold, pl.font.color.rgb = "Montserrat", Pt(34), True, WHITE
+    pf = s1.shapes.add_textbox(Inches(0.5), Inches(6.25), Inches(8.5), Inches(0.9)).text_frame.paragraphs[0]
+    pf.text, pf.font.name, pf.font.size, pf.font.bold, pf.font.color.rgb = f"❯   {meta['dept']}\n      {meta['dt']}", "Montserrat", Pt(14), True, WHITE
+    pl = s1.shapes.add_textbox(Inches(9.4), Inches(6.2), Inches(3.5), Inches(0.9)).text_frame.paragraphs[0]
+    pl.text, pl.font.name, pl.font.size, pl.font.bold, pl.font.color.rgb = "самолет", "Montserrat", Pt(34), True, WHITE
 
     if not df_detail.empty:
         s2 = prs.slides.add_slide(prs.slide_layouts[6])
         add_white_slide_chrome(s2, f"Сравнение квартирографии ({meta['avg_summary']})", meta["site"], 2)
-
         df_show = df_detail.head(16)
         tbl = s2.shapes.add_table(len(df_show) + 1, len(df_show.columns), Inches(0.5), Inches(1.05), Inches(12.3), Inches(5.75)).table
         for c_idx, col_name in enumerate(df_show.columns):
@@ -193,7 +187,6 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
             cell.fill.fore_color.rgb = BLUE_MAIN
             for par in cell.text_frame.paragraphs:
                 par.font.name, par.font.size, par.font.bold, par.font.color.rgb = "Montserrat", Pt(9.5), True, WHITE
-
         for r_idx, (_, row) in enumerate(df_show.iterrows(), start=1):
             for c_idx, val in enumerate(row):
                 cell = tbl.cell(r_idx, c_idx)
@@ -206,16 +199,11 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
 
     s3 = prs.slides.add_slide(prs.slide_layouts[6])
     add_white_slide_chrome(s3, "Ключевые выводы аудита и сравнение среднего лота", meta["site"], 3)
-
-    tb_ins = s3.shapes.add_textbox(Inches(0.5), Inches(1.15), Inches(12.2), Inches(5.6))
-    tf_ins = tb_ins.text_frame
+    tf_ins = s3.shapes.add_textbox(Inches(0.5), Inches(1.15), Inches(12.2), Inches(5.6)).text_frame
     tf_ins.word_wrap = True
-    items = insights_list if insights_list else ["Отклонения ОПР находятся в пределах допустимой нормы."]
-    for idx, line in enumerate(items[:11]):
+    for idx, line in enumerate((insights_list or ["Отклонения ОПР в пределах нормы."])[:11]):
         par = tf_ins.paragraphs[0] if idx == 0 else tf_ins.add_paragraph()
-        par.text = "•  " + line
-        par.font.name, par.font.size, par.font.color.rgb = "Montserrat", Pt(13.5), DARK
-        par.space_after = Pt(10)
+        par.text, par.font.name, par.font.size, par.font.color.rgb, par.space_after = "•  " + line, "Montserrat", Pt(13.5), DARK, Pt(10)
 
     out = BytesIO()
     prs.save(out)
@@ -223,25 +211,19 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
 
 def build_styled_excel(df_detail, df_sp54, df_avg_lots):
     output = BytesIO()
-    color_rule = ColorScaleRule(
-        start_type="min", start_color="5A8AC6",
-        mid_type="percentile", mid_value=50, mid_color="FFFFFF",
-        end_type="max", end_color="F8696B"
-    )
+    color_rule = ColorScaleRule(start_type="min", start_color="5A8AC6", mid_type="percentile", mid_value=50, mid_color="FFFFFF", end_type="max", end_color="F8696B")
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df_detail.to_excel(writer, sheet_name="Детальный_аудит", index=False)
         if not df_avg_lots.empty:
             df_avg_lots.to_excel(writer, sheet_name="Средний_лот", index=False)
         if not df_sp54.empty:
             df_sp54.to_excel(writer, sheet_name="Сравнение_СП54", index=False)
-
         for sheet_name, df_curr in [("Детальный_аудит", df_detail), ("Сравнение_СП54", df_sp54)]:
             if df_curr.empty:
                 continue
             ws = writer.sheets[sheet_name]
             for cell in ws[1]:
-                cell.font = Font(name="Montserrat", bold=True)
-                cell.alignment = Alignment(horizontal="center", wrap_text=True)
+                cell.font, cell.alignment = Font(name="Montserrat", bold=True), Alignment(horizontal="center", wrap_text=True)
             for idx, col_name in enumerate(df_curr.columns, start=1):
                 col_letter = ws.cell(row=1, column=idx).column_letter
                 ws.column_dimensions[col_letter].width = max(len(str(col_name)) + 4, 14)
@@ -305,7 +287,7 @@ with tab1:
 
     col_tz1, col_tz2, col_tz3 = st.columns([3, 1, 1])
     with col_tz1:
-        tz_file = st.file_uploader("Загрузить ТЗ / черновик из Excel (.xlsx)", type=["xlsx"], key="tz_up")
+        tz_file = st.file_uploader("Загрузить ТЗ (боевой шаблон или черновик .xlsx)", type=["xlsx"], key="tz_up")
     with col_tz2:
         st.write("")
         if not st.session_state["df_tz"].empty:
@@ -317,18 +299,14 @@ with tab1:
             st.rerun()
 
     if tz_file:
-        st.session_state["df_tz"] = pd.read_excel(tz_file).ffill()
-
-    sp54_rooms_options = [1, 2, 3, 4]
-    sp54_type_options = ["Студия", "1К", "1К Е / 2Е", "2К", "2К Е / 3Е", "3К", "3К Е / 4Е", "4К"]
-    format_options = ["Евро", "Классика"]
+        st.session_state["df_tz"] = parse_tz_excel(tz_file)
 
     edited_tz = st.data_editor(
         st.session_state["df_tz"], num_rows="dynamic", use_container_width=True,
         column_config={
-            "Комнат_СП54": st.column_config.SelectboxColumn("Комнат СП 54", options=sp54_rooms_options, required=True),
-            "Тип_СП54": st.column_config.SelectboxColumn("Тип СП 54", options=sp54_type_options, required=True),
-            "Формат": st.column_config.SelectboxColumn("Формат", options=format_options, required=True),
+            "Комнат_СП54": st.column_config.SelectboxColumn("Комнат СП 54", options=[1, 2, 3, 4], required=True),
+            "Тип_СП54": st.column_config.SelectboxColumn("Тип СП 54", options=["Студия", "1К", "1К Е / 2Е", "2К", "2К Е / 3Е", "3К", "3К Е / 4Е", "4К"], required=True),
+            "Формат": st.column_config.SelectboxColumn("Формат", options=["Евро", "Классика"], required=True),
             "От": st.column_config.NumberColumn("От, м²", min_value=10.0, format="%.1f"),
             "До": st.column_config.NumberColumn("До, м²", min_value=10.0, format="%.1f"),
             "Доля_ТЗ_%": st.column_config.NumberColumn("Доля ТЗ, %", min_value=0.0, max_value=100.0, format="%.1f"),
@@ -461,8 +439,7 @@ with tab5:
         avg_tz = (((tz_base["От"] + tz_base["До"]) / 2) * tz_base["Доля_ТЗ_%"]).sum() / max(tot_tz, 1) if tot_tz > 0 else 0.0
         avg_rows = [{"Источник": "План ТЗ (расчетный)", "Средний_лот_м2": round(avg_tz, 2), "Откл_от_ТЗ_м2": 0.0}]
 
-        non_format_opr = pd.DataFrame()
-        avg_opr = None
+        non_format_opr, avg_opr = pd.DataFrame(), None
         if show_opr and not st.session_state["df_opr_raw"].empty:
             opr_valid = st.session_state["df_opr_raw"].dropna(subset=["Множитель_этажей", "Кв_на_этаже", "Площадь_1кв"])
             opr_expanded = []
@@ -490,8 +467,8 @@ with tab5:
                 avg_rows.append({"Источник": "TrendAgent: Остаток (HAR)", "Средний_лот_м2": round(stock_all["Площадь"].mean(), 2), "Откл_от_ТЗ_м2": round(stock_all["Площадь"].mean() - avg_tz, 2)})
 
             har_mode = st.radio("Режим отображения TrendAgent (HAR):", ["В среднем по выбранным ЖК", "По каждому ЖК отдельно"], horizontal=True)
-            df_har_tagged = assign_tz_bucket(har_df_all, tz_base)
-            valid_har = df_har_tagged[df_har_tagged["bucket_id"] != -1]
+            valid_har = assign_tz_bucket(har_df_all, tz_base)
+            valid_har = valid_har[valid_har["bucket_id"] != -1]
 
             if har_mode == "В среднем по выбранным ЖК":
                 if show_har_sold:
@@ -556,10 +533,7 @@ with tab5:
             diff_lot = avg_opr - avg_tz
             lot_msg = f"Средний лот ОПР ({avg_opr:.2f} м²) {'выше' if diff_lot > 0 else 'ниже'} планового по ТЗ ({avg_tz:.2f} м²) на {abs(diff_lot):.2f} м²."
             insights_for_slides.append(lot_msg)
-            if abs(diff_lot) > 1.5:
-                st.warning(f"📏 **{lot_msg}**")
-            else:
-                st.success(f"📏 **{lot_msg}** (в пределах нормы).")
+            st.warning(f"📏 **{lot_msg}**") if abs(diff_lot) > 1.5 else st.success(f"📏 **{lot_msg}** (в пределах нормы).")
 
         if "Откл_ОПР_от_ТЗ_(п.п.)" in report_df.columns:
             bad_tz = report_df[report_df["Откл_ОПР_от_ТЗ_(п.п.)"].abs() > tol]
@@ -575,10 +549,7 @@ with tab5:
 
         with st.expander("🎨 Настройки титульного слайда и названия презентации", expanded=True):
             s_site = st.text_input("Название площадки", value="Проспект Победы")
-            s_pres_title = st.text_input(
-                "Название презентации (заголовок титульного слайда и имя файла)",
-                value=f"Квартирография для площадки «{s_site}»"
-            )
+            s_pres_title = st.text_input("Название презентации (заголовок титульного слайда и имя файла)", value=f"Квартирография для площадки «{s_site}»")
             c_m1, c_m2, c_m3 = st.columns(3)
             s_city = c_m1.text_input("Город", value="г. Казань")
             s_ver = c_m2.text_input("Версия документа", value="Предпосылки_v1.0")
@@ -586,29 +557,11 @@ with tab5:
             s_dept = st.text_input("Подразделение", value="Управление стратегического развития")
 
         avg_summary_str = f"Ср. лот ТЗ: {avg_tz:.1f} м²" + (f" | ОПР: {avg_opr:.1f} м²" if avg_opr else "")
-        meta_dict = {
-            "pres_title": s_pres_title,
-            "site": s_site,
-            "city": s_city,
-            "version": s_ver,
-            "dept": s_dept,
-            "dt": s_dt,
-            "avg_summary": avg_summary_str
-        }
+        meta_dict = {"pres_title": s_pres_title, "site": s_site, "city": s_city, "version": s_ver, "dept": s_dept, "dt": s_dt, "avg_summary": avg_summary_str}
         safe_filename = re.sub(r'[\\/*?:"<>|]', "", s_pres_title).strip() or "Квартирография"
 
         col_dl1, col_dl2 = st.columns(2)
         with col_dl1:
-            st.download_button(
-                label="📥 Скачать отчет в Excel (.xlsx) с тепловой картой",
-                data=build_styled_excel(report_df, sp54_tz, df_avg_lots),
-                file_name=f"{safe_filename}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            )
+            st.download_button("📥 Скачать отчет в Excel (.xlsx) с тепловой картой", data=build_styled_excel(report_df, sp54_tz, df_avg_lots), file_name=f"{safe_filename}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         with col_dl2:
-            st.download_button(
-                label="📊 Скачать слайды (.pptx для Google Презентаций)",
-                data=build_corp_pptx(report_df, sp54_tz, insights_for_slides, meta_dict),
-                file_name=f"{safe_filename}.pptx",
-                mime="application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            )
+            st.download_button("📊 Скачать слайды (.pptx для Google Презентаций)", data=build_corp_pptx(report_df, sp54_tz, insights_for_slides, meta_dict), file_name=f"{safe_filename}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation")
