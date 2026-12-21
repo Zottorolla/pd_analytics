@@ -4,3 +4,4 @@ numpy
 pdfplumber
 openpyxl
 python-pptx
+matplotlib
