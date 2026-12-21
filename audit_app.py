@@ -50,8 +50,7 @@ def parse_tz_excel(uploaded_file):
     raw = pd.read_excel(uploaded_file, header=None)
     itogo_rows = raw.index[raw.apply(lambda r: r.astype(str).str.contains("ИТОГО", case=False, na=False).any(), axis=1)].tolist()
     if itogo_rows:
-        start_row = itogo_rows[0] + 1
-        df = raw.iloc[start_row:, [0, 1, 3, 4, 5, 6]].copy()
+        df = raw.iloc[itogo_rows[0] + 1:, [0, 1, 3, 4, 5, 6]].copy()
         df.columns = TZ_COLS
         df["Комнат_СП54"] = df["Комнат_СП54"].ffill()
         df["Тип_СП54"] = df["Тип_СП54"].ffill().astype(str).apply(lambda s: re.sub(r"\s*\(.*?\)", "", s).strip())
@@ -66,6 +65,45 @@ def parse_tz_excel(uploaded_file):
         return df[TZ_COLS]
     uploaded_file.seek(0)
     return pd.read_excel(uploaded_file).ffill()
+
+def parse_opr_excel(uploaded_file):
+    raw = pd.read_excel(uploaded_file, header=None)
+    itogo_rows = raw.index[raw.apply(lambda r: r.astype(str).str.contains("ИТОГО", case=False, na=False).any(), axis=1)].tolist()
+    if itogo_rows and raw.shape[1] >= 7:
+        df_s = raw.iloc[itogo_rows[0] + 1:, [1, 3, 4, 5, 6]].copy()
+        df_s.columns = ["Тип_СП54", "Формат", "От", "До", "Доля_ОПР_%"]
+        df_s["Тип_СП54"] = df_s["Тип_СП54"].ffill().astype(str).apply(lambda s: re.sub(r"\s*\(.*?\)", "", s).strip())
+        df_s["Формат"] = df_s["Формат"].ffill().astype(str).str.strip()
+        df_s["От"] = pd.to_numeric(df_s["От"], errors="coerce")
+        df_s["До"] = pd.to_numeric(df_s["До"], errors="coerce")
+        df_s["Доля_ОПР_%"] = pd.to_numeric(df_s["Доля_ОПР_%"], errors="coerce").fillna(0.0)
+        if 0 < df_s["Доля_ОПР_%"].max() <= 1.0:
+            df_s["Доля_ОПР_%"] = (df_s["Доля_ОПР_%"] * 100).round(2)
+        df_s = df_s.dropna(subset=["От", "До"]).reset_index(drop=True)
+        df_s["Полный_тип"] = df_s["Тип_СП54"] + " (" + df_s["Формат"] + ")"
+        df_s["Ср_площадь_м2"] = ((df_s["От"] + df_s["До"]) / 2).round(2)
+        df_s["Кол_во_шт"] = (df_s["Доля_ОПР_%"] * 10).round().astype(int)
+        return "summary", df_s[["Полный_тип", "От", "До", "Ср_площадь_м2", "Кол_во_шт"]]
+
+    uploaded_file.seek(0)
+    df = pd.read_excel(uploaded_file)
+    cols_lower = {str(c).lower().strip(): c for c in df.columns}
+    if "Множитель_этажей" in df.columns and "Полный_тип" in df.columns:
+        return "floors", df
+    if "Кол_во_шт" in df.columns and "Полный_тип" in df.columns:
+        return "summary", df
+    type_col = next((orig for low, orig in cols_lower.items() if any(k in low for k in ["тип", "комнат", "формат"])), None)
+    area_col = next((orig for low, orig in cols_lower.items() if any(k in low for k in ["площад", "s общ", "общая", "area"])), None)
+    cnt_col = next((orig for low, orig in cols_lower.items() if any(k in low for k in ["кол", "шт", "count"])), None)
+    if type_col and area_col:
+        out = pd.DataFrame({
+            "Секция": "Excel", "Описание_этажа": "Импорт", "Множитель_этажей": 1,
+            "Полный_тип": df[type_col].astype(str).str.strip(),
+            "Площадь_1кв": pd.to_numeric(df[area_col].astype(str).str.replace(",", "."), errors="coerce"),
+            "Кв_на_этаже": pd.to_numeric(df[cnt_col], errors="coerce").fillna(1) if cnt_col else 1
+        }).dropna(subset=["Площадь_1кв"])
+        return "floors", out[OPR_COLS]
+    return "unknown", df
 
 def parse_pd_pdf(uploaded_file, project_name):
     rows = []
@@ -92,7 +130,6 @@ def extract_flats_from_har(har_file, zh_name, room_map, status_map):
     raw_data = json.load(har_file)
     entries = raw_data.get("log", {}).get("entries", [])
     found_flats = []
-
     def recursive_search(obj):
         if isinstance(obj, list):
             for item in obj:
@@ -103,7 +140,6 @@ def extract_flats_from_har(har_file, zh_name, room_map, status_map):
         elif isinstance(obj, dict):
             for v in obj.values():
                 recursive_search(v)
-
     for entry in entries:
         mime = entry.get("response", {}).get("content", {}).get("mimeType", "")
         text = entry.get("response", {}).get("content", {}).get("text", "")
@@ -112,16 +148,13 @@ def extract_flats_from_har(har_file, zh_name, room_map, status_map):
                 recursive_search(json.loads(text))
             except Exception:
                 continue
-
     if not found_flats:
         return pd.DataFrame()
-
     df = pd.DataFrame(found_flats)
     if "_id" in df.columns:
         df = df.drop_duplicates(subset=["_id"])
     if "crm_id" in df.columns:
         df = df[~df["crm_id"].astype(str).str.contains(r"[A-Za-zА-Яа-яЁё]", na=False)]
-
     df["status"] = pd.to_numeric(df.get("status"), errors="coerce")
     df["price"] = pd.to_numeric(df.get("price"), errors="coerce")
     df["Статус_баз"] = df["status"].map(status_map).fillna("Прочее")
@@ -131,7 +164,7 @@ def extract_flats_from_har(har_file, zh_name, room_map, status_map):
     df["ЖК"] = zh_name
     return df[["ЖК", "Полный_тип", "Площадь", "Статус_мод"]].dropna(subset=["Площадь"])
 
-def add_white_slide_chrome(slide, title_text, site_name, page_num):
+def add_white_slide_chrome(slide, title_text, site_name, page_num, meta_stage=""):
     BLUE, DARK, MUTED = RGBColor(0x00, 0x77, 0xFF), RGBColor(0x11, 0x18, 0x27), RGBColor(0x6B, 0x72, 0x80)
     top_line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.5), Inches(0.28), Inches(0.6), Inches(0.06))
     top_line.fill.solid()
@@ -142,7 +175,8 @@ def add_white_slide_chrome(slide, title_text, site_name, page_num):
     p.text, p.font.name, p.font.size, p.font.bold, p.font.color.rgb = title_text, "Montserrat", Pt(20), True, DARK
     ft = slide.shapes.add_textbox(Inches(0.5), Inches(7.05), Inches(12.3), Inches(0.35))
     pf = ft.text_frame.paragraphs[0]
-    pf.text = f"самолет   |   Площадка «{site_name}»   |   Слайд {page_num}"
+    stage_note = f"   |   {meta_stage}" if meta_stage else ""
+    pf.text = f"самолет   |   Площадка «{site_name}»{stage_note}   |   Слайд {page_num}"
     pf.font.name, pf.font.size, pf.font.color.rgb = "Montserrat", Pt(9.5), MUTED
 
 def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
@@ -177,7 +211,7 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
 
     if not df_detail.empty:
         s2 = prs.slides.add_slide(prs.slide_layouts[6])
-        add_white_slide_chrome(s2, f"Сравнение квартирографии ({meta['avg_summary']})", meta["site"], 2)
+        add_white_slide_chrome(s2, f"Сравнение квартирографии ({meta['avg_summary']})", meta["site"], 2, meta.get("opr_stage", ""))
         df_show = df_detail.head(16)
         tbl = s2.shapes.add_table(len(df_show) + 1, len(df_show.columns), Inches(0.5), Inches(1.05), Inches(12.3), Inches(5.75)).table
         for c_idx, col_name in enumerate(df_show.columns):
@@ -198,7 +232,7 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
                     par.font.name, par.font.size, par.font.color.rgb = "Montserrat", Pt(9), DARK
 
     s3 = prs.slides.add_slide(prs.slide_layouts[6])
-    add_white_slide_chrome(s3, "Ключевые выводы аудита и сравнение среднего лота", meta["site"], 3)
+    add_white_slide_chrome(s3, "Ключевые выводы аудита и сравнение среднего лота", meta["site"], 3, meta.get("opr_stage", ""))
     tf_ins = s3.shapes.add_textbox(Inches(0.5), Inches(1.15), Inches(12.2), Inches(5.6)).text_frame
     tf_ins.word_wrap = True
     for idx, line in enumerate((insights_list or ["Отклонения ОПР в пределах нормы."])[:11]):
@@ -273,6 +307,12 @@ ALBUM_FORMATS = pd.DataFrame([
     {"Комнат_СП54": 3, "Тип_СП54": "3К Е / 4Е", "Формат": "Евро", "От": 68.0, "До": 80.0, "Доля_ТЗ_%": 0.0, "Примечание": "Семейная 4Е"},
 ])
 
+ALL_FULL_TYPES = [
+    "Студия (Евро)", "1К (Классика)", "1К Е / 2Е (Евро)",
+    "2К (Классика)", "2К Е / 3Е (Евро)",
+    "3К (Классика)", "3К Е / 4Е (Евро)", "4К (Классика)"
+]
+
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "1. Наше ТЗ", "2. Наш проект (ОПР)", "3. TrendAgent (.har)", "4. Конкуренты (ПД)", "5. Сводный аудит и выводы"
 ])
@@ -321,47 +361,114 @@ with tab1:
     class_share = tz_calc[tz_calc["Формат"] == "Классика"]["Доля_ТЗ_%"].sum() if "Формат" in tz_calc.columns else 0.0
     st.caption(f"Сумма долей: **{tot_share:.1f}%** | Плановый ср. лот: **{avg_tz_lot:.2f} м²** | Баланс Евро / Классика: **{euro_share:.0f}% / {class_share:.0f}%**")
 
-ALL_FULL_TYPES = [
-    "Студия (Евро)", "1К (Классика)", "1К Е / 2Е (Евро)",
-    "2К (Классика)", "2К Е / 3Е (Евро)",
-    "3К (Классика)", "3К Е / 4Е (Евро)", "4К (Классика)"
-]
-
 with tab2:
-    st.markdown("#### Ввод квартирографии ОПР (поэтажно / типовые этажи)")
-    col_opr1, col_opr2, col_opr3 = st.columns([3, 1, 1])
-    with col_opr1:
-        opr_file = st.file_uploader("Загрузить сохраненный черновик ОПР (.xlsx)", type=["xlsx"], key="opr_up")
-    with col_opr2:
-        st.write("")
-        if not st.session_state["df_opr_raw"].empty:
-            st.download_button("📥 Скачать черновик ОПР", data=to_excel_bytes(st.session_state["df_opr_raw"], "ОПР"), file_name="Черновик_ОПР.xlsx")
-    with col_opr3:
-        st.write("")
-        if st.button("🗑️ Очистить ОПР"):
-            st.session_state["df_opr_raw"] = pd.DataFrame(columns=OPR_COLS)
-            st.rerun()
-
-    if opr_file:
-        st.session_state["df_opr_raw"] = pd.read_excel(opr_file)
+    st.markdown("#### Ввод и загрузка квартирографии ОПР")
+    col_st1, col_st2 = st.columns([2, 2])
+    with col_st1:
+        opr_stage_name = st.text_input(
+            "Название этапа / очереди (уйдет в примечание презентации):",
+            value=st.session_state.get("opr_stage_name", "Этап 1 (Корпуса 1–3)"),
+            key="opr_stage_input"
+        )
+        st.session_state["opr_stage_name"] = opr_stage_name
+    with col_st2:
+        opr_input_mode = st.selectbox(
+            "Выберите способ ввода / загрузки ОПР:",
+            [
+                "1. Сводная таблица (по сетке ТЗ + свои строки)",
+                "2. Поэтажный конструктор (типовые этажи × множитель)",
+                "3. Загрузка из Excel (шаблон с ИТОГО или экспликация)"
+            ],
+            key="opr_mode_select"
+        )
 
     tz_with_full = make_full_type(st.session_state["df_tz"].dropna(subset=["Тип_СП54", "Формат"]))
-    opr_types = tz_with_full["Полный_тип"].unique().tolist() if not tz_with_full.empty else ALL_FULL_TYPES
 
-    edited_opr = st.data_editor(
-        st.session_state["df_opr_raw"], num_rows="dynamic", use_container_width=True,
-        column_config={
-            "Секция": st.column_config.TextColumn("Корпус / Секция"),
-            "Описание_этажа": st.column_config.TextColumn("Этажи (напр. 2-15 типовой)"),
-            "Полный_тип": st.column_config.SelectboxColumn("Тип планировки", options=opr_types, required=True),
-            "Множитель_этажей": st.column_config.NumberColumn("Кол-во этажей", min_value=1, step=1),
-            "Кв_на_этаже": st.column_config.NumberColumn("Кв. на 1 этаже", min_value=1, step=1),
-            "Площадь_1кв": st.column_config.NumberColumn("Площадь 1 кв., м²", min_value=15.0, format="%.2f"),
-        }
-    )
-    st.session_state["df_opr_raw"] = edited_opr
+    if "1. Сводная" in opr_input_mode:
+        st.caption("Заполните количество квартир и среднюю площадь. Если в ОПР есть форматы вне ТЗ — нажмите `+` внизу таблицы и добавьте строку.")
+        if "df_opr_summary" not in st.session_state or st.session_state["df_opr_summary"].empty:
+            if not tz_with_full.empty:
+                base_sum = tz_with_full[["Полный_тип", "От", "До"]].copy()
+                base_sum["Ср_площадь_м2"] = ((base_sum["От"] + base_sum["До"]) / 2).round(2)
+                base_sum["Кол_во_шт"] = 0
+                st.session_state["df_opr_summary"] = base_sum
+            else:
+                st.session_state["df_opr_summary"] = pd.DataFrame(columns=["Полный_тип", "От", "До", "Ср_площадь_м2", "Кол_во_шт"])
 
-    calc_opr = edited_opr.dropna(subset=["Множитель_этажей", "Кв_на_этаже", "Площадь_1кв"]).copy()
+        if st.button("🔄 Обновить сетку из ТЗ"):
+            if not tz_with_full.empty:
+                base_sum = tz_with_full[["Полный_тип", "От", "До"]].copy()
+                base_sum["Ср_площадь_м2"] = ((base_sum["От"] + base_sum["До"]) / 2).round(2)
+                base_sum["Кол_во_шт"] = 0
+                st.session_state["df_opr_summary"] = base_sum
+                st.rerun()
+
+        edited_sum = st.data_editor(
+            st.session_state["df_opr_summary"], num_rows="dynamic", use_container_width=True,
+            column_config={
+                "Полный_тип": st.column_config.SelectboxColumn("Тип планировки", options=ALL_FULL_TYPES, required=True),
+                "От": st.column_config.NumberColumn("От, м²", min_value=10.0, format="%.1f"),
+                "До": st.column_config.NumberColumn("До, м²", min_value=10.0, format="%.1f"),
+                "Ср_площадь_м2": st.column_config.NumberColumn("Ср. площадь 1 кв., м²", min_value=10.0, format="%.2f"),
+                "Кол_во_шт": st.column_config.NumberColumn("Кол-во квартир, шт.", min_value=0, step=1),
+            }
+        )
+        st.session_state["df_opr_summary"] = edited_sum
+        valid_sum = edited_sum.dropna(subset=["Полный_тип", "Ср_площадь_м2", "Кол_во_шт"])
+        valid_sum = valid_sum[valid_sum["Кол_во_шт"] > 0]
+        if not valid_sum.empty:
+            st.session_state["df_opr_raw"] = pd.DataFrame({
+                "Секция": opr_stage_name, "Описание_этажа": "Сводка", "Множитель_этажей": 1,
+                "Полный_тип": valid_sum["Полный_тип"], "Площадь_1кв": valid_sum["Ср_площадь_м2"], "Кв_на_этаже": valid_sum["Кол_во_шт"]
+            })
+        else:
+            st.session_state["df_opr_raw"] = pd.DataFrame(columns=OPR_COLS)
+
+    elif "2. Поэтажный" in opr_input_mode:
+        col_opr2, col_opr3 = st.columns([1, 4])
+        with col_opr2:
+            if not st.session_state["df_opr_raw"].empty:
+                st.download_button("📥 Скачать черновик ОПР", data=to_excel_bytes(st.session_state["df_opr_raw"], "ОПР"), file_name="Черновик_ОПР.xlsx")
+        with col_opr3:
+            if st.button("🗑️ Очистить ОПР"):
+                st.session_state["df_opr_raw"] = pd.DataFrame(columns=OPR_COLS)
+                st.rerun()
+
+        edited_opr = st.data_editor(
+            st.session_state["df_opr_raw"], num_rows="dynamic", use_container_width=True,
+            column_config={
+                "Секция": st.column_config.TextColumn("Корпус / Секция"),
+                "Описание_этажа": st.column_config.TextColumn("Этажи (напр. 2-15 типовой)"),
+                "Полный_тип": st.column_config.SelectboxColumn("Тип планировки", options=ALL_FULL_TYPES, required=True),
+                "Множитель_этажей": st.column_config.NumberColumn("Кол-во этажей", min_value=1, step=1),
+                "Кв_на_этаже": st.column_config.NumberColumn("Кв. на 1 этаже", min_value=1, step=1),
+                "Площадь_1кв": st.column_config.NumberColumn("Площадь 1 кв., м²", min_value=15.0, format="%.2f"),
+            }
+        )
+        st.session_state["df_opr_raw"] = edited_opr
+
+    else:
+        st.info("Загрузите ваш боевой Excel по ОПР (шаблон с ИТОГО и долями %) или экспликацию со столбцами «Тип» и «Площадь».")
+        tmpl_df = pd.DataFrame([{"Тип": "1К Е / 2Е (Евро)", "Площадь": 38.5, "Количество": 1}])
+        st.download_button("📥 Скачать шаблон Excel для ОПР", data=to_excel_bytes(tmpl_df, "Шаблон_ОПР"), file_name="Шаблон_ОПР.xlsx")
+        opr_file = st.file_uploader("Выберите файл ОПР (.xlsx)", type=["xlsx"], key="opr_up_smart")
+        if opr_file:
+            mode_detected, parsed_df = parse_opr_excel(opr_file)
+            if mode_detected == "floors":
+                st.session_state["df_opr_raw"] = parsed_df
+                st.success(f"Загружено строк ОПР: {len(parsed_df)}")
+            elif mode_detected == "summary":
+                st.session_state["df_opr_summary"] = parsed_df
+                valid_s = parsed_df[parsed_df["Кол_во_шт"] > 0]
+                st.session_state["df_opr_raw"] = pd.DataFrame({
+                    "Секция": opr_stage_name, "Описание_этажа": "Сводка", "Множитель_этажей": 1,
+                    "Полный_тип": valid_s["Полный_тип"], "Площадь_1кв": valid_s["Ср_площадь_м2"], "Кв_на_этаже": valid_s["Кол_во_шт"]
+                })
+                st.success("Сводная таблица ОПР загружена! Переключитесь на «1. Сводная таблица» для просмотра.")
+            else:
+                st.warning("Не удалось определить столбцы «Тип» и «Площадь». Используйте шаблон выше.")
+
+    calc_opr = st.session_state["df_opr_raw"].dropna(subset=["Множитель_этажей", "Кв_на_этаже", "Площадь_1кв"]).copy()
     if not calc_opr.empty:
         calc_opr["Всего_кв"] = calc_opr["Множитель_этажей"] * calc_opr["Кв_на_этаже"]
         calc_opr["Всего_S"] = calc_opr["Всего_кв"] * calc_opr["Площадь_1кв"]
@@ -459,8 +566,7 @@ with tab5:
 
         if not st.session_state["df_har"].empty:
             har_df_all = st.session_state["df_har"]
-            sold_all = har_df_all[har_df_all["Статус_мод"] == "Продана"]
-            stock_all = har_df_all[har_df_all["Статус_мод"] == "Свободная"]
+            sold_all, stock_all = har_df_all[har_df_all["Статус_мод"] == "Продана"], har_df_all[har_df_all["Статус_мод"] == "Свободная"]
             if not sold_all.empty:
                 avg_rows.append({"Источник": "TrendAgent: Продано (HAR)", "Средний_лот_м2": round(sold_all["Площадь"].mean(), 2), "Откл_от_ТЗ_м2": round(sold_all["Площадь"].mean() - avg_tz, 2)})
             if not stock_all.empty:
@@ -498,6 +604,26 @@ with tab5:
             avg_pd = st.session_state["df_pd"]["Площадь"].mean()
             avg_rows.append({"Источник": "ПД конкурентов (рынок)", "Средний_лот_м2": round(avg_pd, 2), "Откл_от_ТЗ_м2": round(avg_pd - avg_tz, 2)})
 
+        if not non_format_opr.empty:
+            st.warning(f"⚠️ В ОПР есть **{len(non_format_opr)} кв.**, отсутствующих в сетке ТЗ (добавлены в таблицу ниже с планом ТЗ = 0.0%):")
+            extra_grp = non_format_opr.groupby(["Полный_тип", "Площадь"]).size().reset_index(name="Кол_во")
+            extra_rows = []
+            for _, er in extra_grp.iterrows():
+                ft = er["Полный_тип"]
+                t_sp = ft.split(" (")[0] if " (" in ft else ft
+                fmt = ft.split(" (")[1].replace(")", "") if " (" in ft else "Евро"
+                r_sp = 1 if any(k in t_sp for k in ["Студия", "1К"]) else (2 if "2К" in t_sp else (3 if "3К" in t_sp else 4))
+                new_r = {
+                    "Комнат_СП54": r_sp, "Тип_СП54": t_sp, "Формат": fmt,
+                    "Диапазон_м2": f"{er['Площадь']:.1f} (вне ТЗ)", "Доля_ТЗ_%": 0.0,
+                    "ОПР_доля_%": round(er["Кол_во"] / max(len(df_opr_flats), 1) * 100, 1),
+                    "Откл_ОПР_от_ТЗ_(п.п.)": round(er["Кол_во"] / max(len(df_opr_flats), 1) * 100, 1)
+                }
+                if show_units:
+                    new_r["ОПР_шт"] = int(er["Кол_во"])
+                extra_rows.append(new_r)
+            report_df = pd.concat([report_df, pd.DataFrame(extra_rows)], ignore_index=True).fillna(0.0)
+
         df_avg_lots = pd.DataFrame(avg_rows)
         st.markdown("##### 📏 Сравнение среднего лота (м²)")
         st.dataframe(df_avg_lots, use_container_width=True, hide_index=True)
@@ -505,10 +631,6 @@ with tab5:
         st.markdown("##### 1. Детальное сравнение в долях % (Коммерческий формат + Диапазон площадей)")
         pct_cols = [c for c in report_df.columns if "%" in c and "Откл" not in c]
         st.dataframe(report_df.style.background_gradient(cmap="coolwarm", subset=pct_cols).format("{:.1f}", subset=pct_cols), use_container_width=True)
-
-        if not non_format_opr.empty:
-            st.error(f"⚠️ Внимание: в ОПР обнаружено **{len(non_format_opr)} кв.**, выходящих за диапазоны ТЗ:")
-            st.dataframe(non_format_opr.groupby(["Полный_тип", "Площадь"]).size().reset_index(name="Кол-во_шт"))
 
         sp54_tz = pd.DataFrame()
         if show_pd_sp54 and not st.session_state["df_pd"].empty:
@@ -557,7 +679,11 @@ with tab5:
             s_dept = st.text_input("Подразделение", value="Управление стратегического развития")
 
         avg_summary_str = f"Ср. лот ТЗ: {avg_tz:.1f} м²" + (f" | ОПР: {avg_opr:.1f} м²" if avg_opr else "")
-        meta_dict = {"pres_title": s_pres_title, "site": s_site, "city": s_city, "version": s_ver, "dept": s_dept, "dt": s_dt, "avg_summary": avg_summary_str}
+        meta_dict = {
+            "pres_title": s_pres_title, "site": s_site, "city": s_city,
+            "version": s_ver, "dept": s_dept, "dt": s_dt,
+            "avg_summary": avg_summary_str, "opr_stage": st.session_state.get("opr_stage_name", "")
+        }
         safe_filename = re.sub(r'[\\/*?:"<>|]', "", s_pres_title).strip() or "Квартирография"
 
         col_dl1, col_dl2 = st.columns(2)
