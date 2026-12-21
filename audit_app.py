@@ -487,7 +487,7 @@ with tab2:
     if not calc_opr.empty:
         calc_opr["Всего_кв"] = calc_opr["Множитель_этажей"] * calc_opr["Кв_на_этаже"]
         calc_opr["Всего_S"] = calc_opr["Всего_кв"] * calc_opr["Площадь_1кв"]
-        avg_s = calc_opr["Всего_S"].sum() / max(calc_opr["Всего_кв'].sum(), 1)
+        avg_s = calc_opr["Всего_S"].sum() / max(calc_opr["Всего_кв"].sum(), 1)
         if st.session_state.get("opr_is_pct_only", False) and opr_total_units == 0:
             c1, c2 = st.columns([2, 1])
             c1.info("ℹ️ Файл ОПР загружен в долях %. Укажите «Всего кв. в ОПР» сверху справа, если нужен расчет в штуках и м².")
