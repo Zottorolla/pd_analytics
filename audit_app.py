@@ -29,39 +29,36 @@ st.markdown("""
     .corp-title { font-size: 24px; font-weight: 700; color: #111827; margin: 0; letter-spacing: -0.3px; }
     .corp-sub { font-size: 13px; font-weight: 500; color: #6B7280; margin: 0; }
     
-    /* Контейнер вкладок */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 10px;
-        padding: 6px 4px 12px 4px;
+    div[data-testid="stTabs"] div[role="tablist"] {
+        gap: 10px !important;
+        padding: 8px 4px 14px 4px !important;
         border-bottom: none !important;
     }
-    /* Убираем стандартную красную линию под активной вкладкой */
-    .stTabs [data-baseweb="tab-highlight"] {
+    div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
         display: none !important;
+        background: transparent !important;
     }
-    /* Неактивные вкладки: закругленные с легкой тенью */
-    .stTabs [data-baseweb="tab"] {
-        background-color: #F4F8FF;
-        border-radius: 14px !important;
+    div[data-testid="stTabs"] button[role="tab"] {
+        background-color: #F4F8FF !important;
+        border-radius: 16px !important;
         padding: 10px 20px !important;
-        color: #1E3A8A;
-        font-weight: 500;
-        border: 1px solid #DBEAFE;
-        box-shadow: 0 2px 6px rgba(0, 119, 255, 0.08);
-        transition: all 0.2s ease;
+        color: #1E3A8A !important;
+        font-weight: 500 !important;
+        border: 1px solid #DBEAFE !important;
+        box-shadow: 0 3px 8px rgba(0, 119, 255, 0.10) !important;
+        transition: all 0.2s ease !important;
     }
-    .stTabs [data-baseweb="tab"]:hover {
-        background-color: #E0EEFF;
-        transform: translateY(-1px);
+    div[data-testid="stTabs"] button[role="tab"]:hover {
+        background-color: #E0EEFF !important;
+        transform: translateY(-1px) !important;
     }
-    /* Активная синяя вкладка: объемная с глубокой тенью */
-    .stTabs [aria-selected="true"] {
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
         background-color: #0077FF !important;
         color: #FFFFFF !important;
-        font-weight: 600;
-        border: 1px solid #0077FF;
-        box-shadow: 0 6px 14px rgba(0, 119, 255, 0.35) !important;
-        transform: translateY(-1px);
+        font-weight: 600 !important;
+        border: 1px solid #0077FF !important;
+        box-shadow: 0 6px 16px rgba(0, 119, 255, 0.35) !important;
+        transform: translateY(-1px) !important;
     }
 </style>
 <div class="corp-header">
@@ -76,6 +73,7 @@ st.markdown("""
     </div>
 </div>
 """, unsafe_allow_html=True)
+
 
 
 TZ_COLS = ["Комнат_СП54", "Тип_СП54", "Тип_планировки", "От", "До", "Доля_ТЗ_%", "Категория"]
