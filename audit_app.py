@@ -699,26 +699,56 @@ with tab5:
         st.markdown("##### 3. Автоматические выводы аудита")
         tol = st.session_state.get("tolerance", 2.0)
         insights_for_slides = []
+
+        def render_corp_card(html_text):
+            st.markdown(
+                f'<div style="background-color:#F4F8FF; border-left:4px solid #0077FF; padding:10px 14px; '
+                f'border-radius:6px; margin-bottom:8px; color:#1E3A8A; font-size:14px;">{html_text}</div>',
+                unsafe_allow_html=True
+            )
+
         if avg_opr is not None:
             diff_lot = avg_opr - avg_tz
-            lot_msg = f"Средний лот ОПР ({avg_opr:.2f} м²) {'выше' if diff_lot > 0 else 'ниже'} планового по ТЗ ({avg_tz:.2f} м²) на {abs(diff_lot):.2f} м²."
-            insights_for_slides.append(lot_msg)
-            if abs(diff_lot) > 1.5:
-                st.warning(f"📏 **{lot_msg}**")
-            else:
-                st.success(f"📏 **{lot_msg}** (в пределах нормы).")
+            ind = '<span style="color:#DC2626; font-weight:600;">▲ выше</span>' if diff_lot > 0 else '<span style="color:#16A34A; font-weight:600;">▼ ниже</span>'
+            lot_msg_plain = f"Средний лот ОПР ({avg_opr:.2f} м²) {'выше' if diff_lot > 0 else 'ниже'} планового по ТЗ ({avg_tz:.2f} м²) на {abs(diff_lot):.2f} м²."
+            insights_for_slides.append(lot_msg_plain)
+            render_corp_card(f"📏 <b>Средний лот:</b> факт ОПР (<b>{avg_opr:.2f} м²</b>) {ind} плана ТЗ ({avg_tz:.2f} м²) на <b>{abs(diff_lot):.2f} м²</b>.")
+
+        if "ОПР_доля_%" in report_df.columns:
+            st.markdown("**Баланс по типам комнатности в целом (ОПР vs ТЗ):**")
+            grp_rooms = report_df.groupby(["Комнат_СП54", "Тип_СП54"], as_index=False)[["Доля_ТЗ_%", "ОПР_доля_%"]].sum()
+            grp_rooms["Откл"] = (grp_rooms["ОПР_доля_%"] - grp_rooms["Доля_ТЗ_%"]).round(1)
+            for _, r_row in grp_rooms.iterrows():
+                d_val = r_row["Откл"]
+                if abs(d_val) < 0.1:
+                    badge = '<span style="color:#16A34A; font-weight:600;">● в плане ТЗ</span>'
+                    dir_txt = "совпадает с ТЗ"
+                elif d_val > 0:
+                    badge = f'<span style="color:#DC2626; font-weight:600;">▲ больше на {abs(d_val):.1f} п.п.</span>'
+                    dir_txt = f"больше ТЗ на {abs(d_val):.1f} п.п."
+                else:
+                    badge = f'<span style="color:#16A34A; font-weight:600;">▼ меньше на {abs(d_val):.1f} п.п.</span>'
+                    dir_txt = f"меньше ТЗ на {abs(d_val):.1f} п.п."
+                insights_for_slides.append(f"{r_row['Тип_СП54']} в целом: факт ОПР {r_row['ОПР_доля_%']:.1f}% ({dir_txt}, план ТЗ {r_row['Доля_ТЗ_%']:.1f}%).")
+                render_corp_card(f"<b>{r_row['Тип_СП54']} в целом:</b> факт ОПР <b>{r_row['ОПР_доля_%']:.1f}%</b> — {badge} (план ТЗ: {r_row['Доля_ТЗ_%']:.1f}%).")
 
         if "Откл_ОПР_от_ТЗ_(п.п.)" in report_df.columns:
+            st.markdown(f"**Отклонения по диапазонам площадей (сверх допуска ±{tol} п.п.):**")
             bad_tz = report_df[report_df["Откл_ОПР_от_ТЗ_(п.п.)"].abs() > tol]
             if bad_tz.empty:
-                st.success(f"✅ Отклонения ОПР от ТЗ по долям не превышают допуск текущей стадии (±{tol} п.п.).")
+                render_corp_card(f"✅ Отклонения ОПР от ТЗ по отдельным диапазонам не превышают допуск текущей стадии (±{tol} п.п.).")
             else:
                 for _, row in bad_tz.iterrows():
                     diff = row["Откл_ОПР_от_ТЗ_(п.п.)"]
-                    direction = "превышает ТЗ на" if diff > 0 else "ниже ТЗ на"
-                    msg = f"{row['Тип_СП54']} • {row['Формат']} ({row['Диапазон_м2']} м²): факт ОПР ({row['ОПР_доля_%']}%) {direction} {abs(diff):.1f} п.п. (план ТЗ: {row['Доля_ТЗ_%']}%)."
-                    insights_for_slides.append(msg)
-                    st.warning(f"🔸 **{msg}**")
+                    if diff > 0:
+                        badge = f'<span style="color:#DC2626; font-weight:600;">▲ выше ТЗ на {abs(diff):.1f} п.п.</span>'
+                        direction = "выше ТЗ на"
+                    else:
+                        badge = f'<span style="color:#16A34A; font-weight:600;">▼ ниже ТЗ на {abs(diff):.1f} п.п.</span>'
+                        direction = "ниже ТЗ на"
+                    msg_plain = f"{row['Тип_СП54']} • {row['Формат']} ({row['Диапазон_м2']} м²): факт ОПР ({row['ОПР_доля_%']}%) {direction} {abs(diff):.1f} п.п. (план ТЗ: {row['Доля_ТЗ_%']}%)."
+                    insights_for_slides.append(msg_plain)
+                    render_corp_card(f"<b>{row['Тип_СП54']} • {row['Формат']} ({row['Диапазон_м2']} м²):</b> факт ОПР <b>{row['ОПР_доля_%']}%</b> — {badge} (план ТЗ: {row['Доля_ТЗ_%']}%).")
 
         with st.expander("🎨 Настройки титульного слайда и названия презентации", expanded=True):
             s_site = st.text_input("Название площадки", value="Проспект Победы")
