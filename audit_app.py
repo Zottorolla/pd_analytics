@@ -17,65 +17,21 @@ from pptx.enum.shapes import MSO_SHAPE
 st.set_page_config(page_title="Квартирография. Сравнение", layout="wide")
 
 st.markdown("""
-<style>
-    @import url('https://googleapis.com');
-    html, body, [class*="css"], .stApp, button, input, select, textarea {
-        font-family: 'Montserrat', sans-serif !important;
-    }
-    .corp-header {
-        display: flex; align-items: center; gap: 14px;
-        padding: 10px 0 18px 0; border-bottom: 2px solid #0077FF; margin-bottom: 20px;
-    }
-    .corp-title { font-size: 24px; font-weight: 700; color: #111827; margin: 0; letter-spacing: -0.3px; }
-    .corp-sub { font-size: 13px; font-weight: 500; color: #6B7280; margin: 0; }
-
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 10px;
-        padding: 6px 4px 14px 4px;
-        border-bottom: none !important;
-    }
-    .stTabs [data-baseweb="tab-highlight"] {
-        display: none !important;
-    }
-    .stTabs [data-baseweb="tab"] {
-        background-color: #F4F8FF;
-        border-radius: 16px !important;
-        padding: 10px 20px !important;
-        color: #1E3A8A;
-        font-weight: 500;
-        border: 1px solid #DBEAFE;
-        box-shadow: 0 3px 8px rgba(0, 119, 255, 0.10);
-        transition: all 0.2s ease;
-    }
-    .stTabs [data-baseweb="tab"]:hover {
-        background-color: #E0EEFF;
-        transform: translateY(-1px);
-    }
-    .stTabs [aria-selected="true"] {
-        background-color: #0077FF !important;
-        color: #FFFFFF !important;
-        font-weight: 600;
-        border: 1px solid #0077FF;
-        box-shadow: 0 6px 16px rgba(0, 119, 255, 0.35) !important;
-        transform: translateY(-1px);
-    }
-</style>
-<div class="corp-header">
+<div style="display: flex; align-items: center; gap: 14px; padding: 10px 0 18px 0; border-bottom: 2px solid #0077FF; margin-bottom: 18px;">
     <svg width="38" height="38" viewBox="0 0 64 64" fill="none" xmlns="http://w3.org">
         <path d="M10 30L32 10L54 30V54H38" stroke="#0077FF" stroke-width="6" stroke-linecap="square"/>
         <path d="M26 54H10V38" stroke="#0077FF" stroke-width="6" stroke-linecap="square"/>
         <circle cx="32" cy="34" r="6" stroke="#0077FF" stroke-width="5"/>
     </svg>
     <div>
-        <p class="corp-title">Квартирография. Сравнение</p>
-        <p class="corp-sub">Продуктовый аудит: ТЗ • ОПР • TrendAgent • Проектные декларации</p>
+        <p style="font-size: 24px; font-weight: 700; color: #111827; margin: 0;">Квартирография. Сравнение</p>
+        <p style="font-size: 13px; font-weight: 500; color: #6B7280; margin: 0;">Продуктовый аудит: ТЗ • ОПР • TrendAgent • Проектные декларации</p>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
-
-TZ_COLS = ["Комнат_СП54", "Тип_СП54", "Тип_планировки", "От", "До", "Доля_ТЗ_%", "Категория"]
-OPR_COLS = ["Секция", "Описание_этажа", "Множитель_этажей", "Тип_планировки", "Площадь_1кв", "Кв_на_этаже"]
+TZ_COLS = ["Комнат_СП54", "Тип_СП54", "Формат", "От", "До", "Доля_ТЗ_%"]
+OPR_COLS = ["Секция", "Описание_этажа", "Множитель_этажей", "Полный_тип", "Площадь_1кв", "Кв_на_этаже"]
 
 for k, cols in [("df_tz", TZ_COLS), ("df_opr_raw", OPR_COLS)]:
     if k not in st.session_state:
@@ -149,10 +105,10 @@ def extract_flats_from_har(har_file, zh_name, room_map, status_map):
     df["price"] = pd.to_numeric(df.get("price"), errors="coerce")
     df["Статус_баз"] = df["status"].map(status_map).fillna("Прочее")
     df["Статус_мод"] = np.where((df["status"] == 4) & (df["price"].isna()), "Свободная", df["Статус_баз"])
-    df["Тип_планировки"] = df["room"].map(room_map).fillna("Неизвестно")
+    df["Полный_тип"] = df["room"].map(room_map).fillna("Неизвестно")
     df["Площадь"] = pd.to_numeric(df["area_given"], errors="coerce")
     df["ЖК"] = zh_name
-    return df[["ЖК", "Тип_планировки", "Площадь", "Статус_мод"]].dropna(subset=["Площадь"])
+    return df[["ЖК", "Полный_тип", "Площадь", "Статус_мод"]].dropna(subset=["Площадь"])
 
 def add_white_slide_chrome(slide, title_text, site_name, page_num):
     BLUE = RGBColor(0x00, 0x77, 0xFF)
@@ -184,7 +140,6 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
     DARK = RGBColor(0x11, 0x18, 0x27)
     LIGHT_BG = RGBColor(0xF4, 0xF8, 0xFF)
 
-    # Слайд 1: Синий титульный
     s1 = prs.slides.add_slide(prs.slide_layouts[6])
     s1.background.fill.solid()
     s1.background.fill.fore_color.rgb = BLUE_MAIN
@@ -225,7 +180,6 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
     pl.text = "самолет"
     pl.font.name, pl.font.size, pl.font.bold, pl.font.color.rgb = "Montserrat", Pt(34), True, WHITE
 
-    # Слайд 2: Белый минималистичный (детальная матрица)
     if not df_detail.empty:
         s2 = prs.slides.add_slide(prs.slide_layouts[6])
         add_white_slide_chrome(s2, f"Сравнение квартирографии ({meta['avg_summary']})", meta["site"], 2)
@@ -250,7 +204,6 @@ def build_corp_pptx(df_detail, df_sp54, insights_list, meta):
                 for par in cell.text_frame.paragraphs:
                     par.font.name, par.font.size, par.font.color.rgb = "Montserrat", Pt(9), DARK
 
-    # Слайд 3: Белый минималистичный (выводы и средний лот)
     s3 = prs.slides.add_slide(prs.slide_layouts[6])
     add_white_slide_chrome(s3, "Ключевые выводы аудита и сравнение среднего лота", meta["site"], 3)
 
@@ -296,15 +249,23 @@ def build_styled_excel(df_detail, df_sp54, df_avg_lots):
                     ws.conditional_formatting.add(f"{col_letter}2:{col_letter}{len(df_curr)+1}", color_rule)
     return output.getvalue()
 
+def make_full_type(df):
+    if df.empty or "Тип_СП54" not in df.columns or "Формат" not in df.columns:
+        return df
+    df = df.copy()
+    df["Полный_тип"] = df["Тип_СП54"].astype(str) + " (" + df["Формат"].astype(str) + ")"
+    return df
+
 def assign_tz_bucket(df_items, df_tz):
     if df_items.empty or df_tz.empty:
         return pd.DataFrame()
+    df_tz_full = make_full_type(df_tz)
     results = []
     for _, item in df_items.iterrows():
-        matched = df_tz[
-            (df_tz["Тип_планировки"] == item["Тип_планировки"]) &
-            (item["Площадь"] >= df_tz["От"]) &
-            (item["Площадь"] <= df_tz["До"])
+        matched = df_tz_full[
+            (df_tz_full["Полный_тип"] == item["Полный_тип"]) &
+            (item["Площадь"] >= df_tz_full["От"]) &
+            (item["Площадь"] <= df_tz_full["До"])
         ]
         results.append(matched.index[0] if not matched.empty else -1)
     df_out = df_items.copy()
@@ -312,22 +273,22 @@ def assign_tz_bucket(df_items, df_tz):
     return df_out
 
 ALBUM_FORMATS = pd.DataFrame([
-    {"Комнат_СП54": 1, "Тип_СП54": "Студия", "Тип_планировки": "Евро (1К)", "От": 20.0, "До": 28.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Старый РНС (<28 м²)"},
-    {"Комнат_СП54": 1, "Тип_СП54": "Студия", "Тип_планировки": "Евро (1К)", "От": 28.0, "До": 30.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Мин. по СП 54 (28 м²)"},
-    {"Комнат_СП54": 1, "Тип_СП54": "Студия", "Тип_планировки": "Евро (2К)", "От": 30.0, "До": 33.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Большая студия / компакт 2Е"},
-    {"Комнат_СП54": 1, "Тип_СП54": "1К", "Тип_планировки": "Классика (1К)", "От": 32.0, "До": 35.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "Мин. классика 1К (32 м²)"},
-    {"Комнат_СП54": 1, "Тип_СП54": "1К", "Тип_планировки": "Классика (1К)", "От": 35.0, "До": 38.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "Стандарт 1К"},
-    {"Комнат_СП54": 1, "Тип_СП54": "1К", "Тип_планировки": "Классика (1К)", "От": 38.0, "До": 42.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "🟦 Новый формат альбома ПР"},
-    {"Комнат_СП54": 1, "Тип_СП54": "1К Е / 2Е", "Тип_планировки": "Евро (2К)", "От": 37.0, "До": 39.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Компакт 2Е (мин. 37 м²)"},
-    {"Комнат_СП54": 1, "Тип_СП54": "1К Е / 2Е", "Тип_планировки": "Евро (2К)", "От": 39.0, "До": 43.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Ядро спроса 2Е"},
-    {"Комнат_СП54": 1, "Тип_СП54": "1К Е / 2Е", "Тип_планировки": "Евро (2К)", "От": 43.0, "До": 48.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Комфорт 2Е"},
-    {"Комнат_СП54": 2, "Тип_СП54": "2К", "Тип_планировки": "Классика (2К)", "От": 43.0, "До": 48.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "Компакт 2К (мин. 43 м²)"},
-    {"Комнат_СП54": 2, "Тип_СП54": "2К", "Тип_планировки": "Классика (2К)", "От": 48.0, "До": 54.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "Стандарт 2К"},
-    {"Комнат_СП54": 2, "Тип_СП54": "2К", "Тип_планировки": "Классика (2К)", "От": 54.0, "До": 60.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "🟦 Новый формат альбома ПР"},
-    {"Комнат_СП54": 2, "Тип_СП54": "2К Е / 3Е", "Тип_планировки": "Евро (3К)", "От": 54.0, "До": 60.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Компакт 3Е"},
-    {"Комнат_СП54": 2, "Тип_СП54": "2К Е / 3Е", "Тип_планировки": "Евро (3К)", "От": 60.0, "До": 66.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Комфорт 3Е"},
-    {"Комнат_СП54": 3, "Тип_СП54": "3К", "Тип_планировки": "Классика (3К)", "От": 65.0, "До": 75.0, "Доля_ТЗ_%": 0.0, "Категория": "Классика", "Примечание": "Семейная 3К"},
-    {"Комнат_СП54": 3, "Тип_СП54": "3К Е / 4Е", "Тип_планировки": "Евро (4К)", "От": 68.0, "До": 80.0, "Доля_ТЗ_%": 0.0, "Категория": "Евро", "Примечание": "Семейная 4Е"},
+    {"Комнат_СП54": 1, "Тип_СП54": "Студия", "Формат": "Евро", "От": 20.0, "До": 28.0, "Доля_ТЗ_%": 0.0, "Примечание": "Старый РНС (<28 м²)"},
+    {"Комнат_СП54": 1, "Тип_СП54": "Студия", "Формат": "Евро", "От": 28.0, "До": 30.0, "Доля_ТЗ_%": 0.0, "Примечание": "Мин. по СП 54 (28 м²)"},
+    {"Комнат_СП54": 1, "Тип_СП54": "Студия", "Формат": "Евро", "От": 30.0, "До": 33.0, "Доля_ТЗ_%": 0.0, "Примечание": "Большая студия"},
+    {"Комнат_СП54": 1, "Тип_СП54": "1К", "Формат": "Классика", "От": 32.0, "До": 35.0, "Доля_ТЗ_%": 0.0, "Примечание": "Мин. классика 1К (32 м²)"},
+    {"Комнат_СП54": 1, "Тип_СП54": "1К", "Формат": "Классика", "От": 35.0, "До": 38.0, "Доля_ТЗ_%": 0.0, "Примечание": "Стандарт 1К"},
+    {"Комнат_СП54": 1, "Тип_СП54": "1К", "Формат": "Классика", "От": 38.0, "До": 42.0, "Доля_ТЗ_%": 0.0, "Примечание": "🟦 Новый формат альбома ПР"},
+    {"Комнат_СП54": 1, "Тип_СП54": "1К Е / 2Е", "Формат": "Евро", "От": 37.0, "До": 39.0, "Доля_ТЗ_%": 0.0, "Примечание": "Компакт 2Е (мин. 37 м²)"},
+    {"Комнат_СП54": 1, "Тип_СП54": "1К Е / 2Е", "Формат": "Евро", "От": 39.0, "До": 43.0, "Доля_ТЗ_%": 0.0, "Примечание": "Ядро спроса 2Е"},
+    {"Комнат_СП54": 1, "Тип_СП54": "1К Е / 2Е", "Формат": "Евро", "От": 43.0, "До": 48.0, "Доля_ТЗ_%": 0.0, "Примечание": "Комфорт 2Е"},
+    {"Комнат_СП54": 2, "Тип_СП54": "2К", "Формат": "Классика", "От": 43.0, "До": 48.0, "Доля_ТЗ_%": 0.0, "Примечание": "Компакт 2К (мин. 43 м²)"},
+    {"Комнат_СП54": 2, "Тип_СП54": "2К", "Формат": "Классика", "От": 48.0, "До": 54.0, "Доля_ТЗ_%": 0.0, "Примечание": "Стандарт 2К"},
+    {"Комнат_СП54": 2, "Тип_СП54": "2К", "Формат": "Классика", "От": 54.0, "До": 60.0, "Доля_ТЗ_%": 0.0, "Примечание": "🟦 Новый формат альбома ПР"},
+    {"Комнат_СП54": 2, "Тип_СП54": "2К Е / 3Е", "Формат": "Евро", "От": 54.0, "До": 60.0, "Доля_ТЗ_%": 0.0, "Примечание": "Компакт 3Е"},
+    {"Комнат_СП54": 2, "Тип_СП54": "2К Е / 3Е", "Формат": "Евро", "От": 60.0, "До": 66.0, "Доля_ТЗ_%": 0.0, "Примечание": "Комфорт 3Е"},
+    {"Комнат_СП54": 3, "Тип_СП54": "3К", "Формат": "Классика", "От": 65.0, "До": 75.0, "Доля_ТЗ_%": 0.0, "Примечание": "Семейная 3К"},
+    {"Комнат_СП54": 3, "Тип_СП54": "3К Е / 4Е", "Формат": "Евро", "От": 68.0, "До": 80.0, "Доля_ТЗ_%": 0.0, "Примечание": "Семейная 4Е"},
 ])
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -358,24 +319,35 @@ with tab1:
     if tz_file:
         st.session_state["df_tz"] = pd.read_excel(tz_file).ffill()
 
-    plan_options = ["Евро (1К)", "Классика (1К)", "Евро (2К)", "Классика (2К)", "Евро (3К)", "Классика (3К)", "Евро (4К)", "Классика (4К)"]
+    sp54_rooms_options = [1, 2, 3, 4]
+    sp54_type_options = ["Студия", "1К", "1К Е / 2Е", "2К", "2К Е / 3Е", "3К", "3К Е / 4Е", "4К"]
+    format_options = ["Евро", "Классика"]
+
     edited_tz = st.data_editor(
         st.session_state["df_tz"], num_rows="dynamic", use_container_width=True,
         column_config={
-            "Комнат_СП54": st.column_config.NumberColumn("Комнат СП 54", min_value=1, max_value=6, step=1),
-            "Тип_СП54": st.column_config.TextColumn("Тип СП 54 (напр. 1К Е / 2Е)"),
-            "Тип_планировки": st.column_config.SelectboxColumn("Тип планировки", options=plan_options, required=True),
+            "Комнат_СП54": st.column_config.SelectboxColumn("Комнат СП 54", options=sp54_rooms_options, required=True),
+            "Тип_СП54": st.column_config.SelectboxColumn("Тип СП 54", options=sp54_type_options, required=True),
+            "Формат": st.column_config.SelectboxColumn("Формат", options=format_options, required=True),
             "От": st.column_config.NumberColumn("От, м²", min_value=10.0, format="%.1f"),
             "До": st.column_config.NumberColumn("До, м²", min_value=10.0, format="%.1f"),
             "Доля_ТЗ_%": st.column_config.NumberColumn("Доля ТЗ, %", min_value=0.0, max_value=100.0, format="%.1f"),
-            "Категория": st.column_config.SelectboxColumn("Категория", options=["Евро", "Классика"]),
         }
     )
     st.session_state["df_tz"] = edited_tz
+
     tz_calc = edited_tz.dropna(subset=["От", "До", "Доля_ТЗ_%"]).copy()
     tot_share = pd.to_numeric(tz_calc["Доля_ТЗ_%"], errors="coerce").sum()
     avg_tz_lot = (((tz_calc["От"] + tz_calc["До"]) / 2) * tz_calc["Доля_ТЗ_%"]).sum() / max(tot_share, 1) if tot_share > 0 else 0.0
-    st.caption(f"Сумма долей по ТЗ: **{tot_share:.1f}%** | Плановый средний лот ТЗ: **{avg_tz_lot:.2f} м²**")
+    euro_share = tz_calc[tz_calc["Формат"] == "Евро"]["Доля_ТЗ_%"].sum() if "Формат" in tz_calc.columns else 0.0
+    class_share = tz_calc[tz_calc["Формат"] == "Классика"]["Доля_ТЗ_%"].sum() if "Формат" in tz_calc.columns else 0.0
+    st.caption(f"Сумма долей: **{tot_share:.1f}%** | Плановый ср. лот: **{avg_tz_lot:.2f} м²** | Баланс Евро / Классика: **{euro_share:.0f}% / {class_share:.0f}%**")
+
+ALL_FULL_TYPES = [
+    "Студия (Евро)", "1К (Классика)", "1К Е / 2Е (Евро)",
+    "2К (Классика)", "2К Е / 3Е (Евро)",
+    "3К (Классика)", "3К Е / 4Е (Евро)", "4К (Классика)"
+]
 
 with tab2:
     st.markdown("#### Ввод квартирографии ОПР (поэтажно / типовые этажи)")
@@ -395,13 +367,15 @@ with tab2:
     if opr_file:
         st.session_state["df_opr_raw"] = pd.read_excel(opr_file)
 
-    opr_types = st.session_state["df_tz"]["Тип_планировки"].dropna().unique().tolist() or plan_options
+    tz_with_full = make_full_type(st.session_state["df_tz"].dropna(subset=["Тип_СП54", "Формат"]))
+    opr_types = tz_with_full["Полный_тип"].unique().tolist() if not tz_with_full.empty else ALL_FULL_TYPES
+
     edited_opr = st.data_editor(
         st.session_state["df_opr_raw"], num_rows="dynamic", use_container_width=True,
         column_config={
             "Секция": st.column_config.TextColumn("Корпус / Секция"),
             "Описание_этажа": st.column_config.TextColumn("Этажи (напр. 2-15 типовой)"),
-            "Тип_планировки": st.column_config.SelectboxColumn("Тип планировки", options=opr_types, required=True),
+            "Полный_тип": st.column_config.SelectboxColumn("Тип планировки", options=opr_types, required=True),
             "Множитель_этажей": st.column_config.NumberColumn("Кол-во этажей", min_value=1, step=1),
             "Кв_на_этаже": st.column_config.NumberColumn("Кв. на 1 этаже", min_value=1, step=1),
             "Площадь_1кв": st.column_config.NumberColumn("Площадь 1 кв., м²", min_value=15.0, format="%.2f"),
@@ -425,9 +399,9 @@ with tab3:
         col_m1, col_m2 = st.columns(2)
         with col_m1:
             room_map_df = st.data_editor(pd.DataFrame([
-                {"room_code": 0, "Тип_планировки": "Евро (1К)"}, {"room_code": 1, "Тип_планировки": "Классика (1К)"},
-                {"room_code": 2, "Тип_планировки": "Классика (2К)"}, {"room_code": 3, "Тип_планировки": "Классика (3К)"},
-                {"room_code": 21, "Тип_планировки": "Евро (2К)"}, {"room_code": 22, "Тип_планировки": "Евро (3К)"}, {"room_code": 23, "Тип_планировки": "Евро (4К)"},
+                {"room_code": 0, "Полный_тип": "Студия (Евро)"}, {"room_code": 1, "Полный_тип": "1К (Классика)"},
+                {"room_code": 2, "Полный_тип": "2К (Классика)"}, {"room_code": 3, "Полный_тип": "3К (Классика)"},
+                {"room_code": 21, "Полный_тип": "1К Е / 2Е (Евро)"}, {"room_code": 22, "Полный_тип": "2К Е / 3Е (Евро)"}, {"room_code": 23, "Полный_тип": "3К Е / 4Е (Евро)"},
             ]), num_rows="dynamic", key="room_map_editor")
         with col_m2:
             status_map_df = st.data_editor(pd.DataFrame([
@@ -439,8 +413,7 @@ with tab3:
     if har_files:
         har_names_df = st.data_editor(pd.DataFrame([{"Файл": f.name, "Название_ЖК": Path(f.name).stem} for f in har_files]), disabled=["Файл"], hide_index=True, use_container_width=True, key="har_rename_editor")
         if st.button("🚀 Обработать .har файлы"):
-            r_map = dict(zip(room_map_df["room_code"], room_map_df["Тип_планировки"]))
-            s_map = dict(zip(status_map_df["status_code"], status_map_df["Статус"]))
+            r_map, s_map = dict(zip(room_map_df["room_code"], room_map_df["Полный_тип"])), dict(zip(status_map_df["status_code"], status_map_df["Статус"]))
             name_dict = dict(zip(har_names_df["Файл"], har_names_df["Название_ЖК"]))
             valid_har = [d for d in [extract_flats_from_har(hf, name_dict.get(hf.name, Path(hf.name).stem), r_map, s_map) for hf in har_files] if not d.empty]
             if valid_har:
@@ -468,7 +441,7 @@ with tab4:
 
 with tab5:
     st.markdown("#### Матрица сопоставления и продуктовые выводы")
-    tz_base = st.session_state["df_tz"].dropna(subset=["Тип_планировки", "От", "До"]).copy()
+    tz_base = make_full_type(st.session_state["df_tz"].dropna(subset=["Тип_СП54", "Формат", "От", "До"]).copy())
 
     if tz_base.empty:
         st.info("👈 Для начала работы заполните или загрузите таблицу ТЗ на вкладке **1. Наше ТЗ**.")
@@ -482,7 +455,7 @@ with tab5:
 
         tz_base["Диапазон_м2"] = tz_base["От"].astype(str) + " – " + tz_base["До"].astype(str)
         tz_base["Доля_ТЗ_%"] = pd.to_numeric(tz_base["Доля_ТЗ_%"], errors="coerce").fillna(0.0)
-        report_df = tz_base[["Комнат_СП54", "Тип_СП54", "Тип_планировки", "Диапазон_м2", "Доля_ТЗ_%"]].copy()
+        report_df = tz_base[["Комнат_СП54", "Тип_СП54", "Формат", "Диапазон_м2", "Доля_ТЗ_%"]].copy()
 
         tot_tz = tz_base["Доля_ТЗ_%"].sum()
         avg_tz = (((tz_base["От"] + tz_base["До"]) / 2) * tz_base["Доля_ТЗ_%"]).sum() / max(tot_tz, 1) if tot_tz > 0 else 0.0
@@ -495,7 +468,7 @@ with tab5:
             opr_expanded = []
             for _, r in opr_valid.iterrows():
                 for _ in range(int(r["Множитель_этажей"] * r["Кв_на_этаже"])):
-                    opr_expanded.append({"Тип_планировки": r["Тип_планировки"], "Площадь": r["Площадь_1кв"]})
+                    opr_expanded.append({"Полный_тип": r["Полный_тип"], "Площадь": r["Площадь_1кв"]})
             df_opr_flats = assign_tz_bucket(pd.DataFrame(opr_expanded), tz_base)
             if not df_opr_flats.empty:
                 avg_opr = df_opr_flats["Площадь"].mean()
@@ -558,7 +531,7 @@ with tab5:
 
         if not non_format_opr.empty:
             st.error(f"⚠️ Внимание: в ОПР обнаружено **{len(non_format_opr)} кв.**, выходящих за диапазоны ТЗ:")
-            st.dataframe(non_format_opr.groupby(["Тип_планировки", "Площадь"]).size().reset_index(name="Кол-во_шт"))
+            st.dataframe(non_format_opr.groupby(["Полный_тип", "Площадь"]).size().reset_index(name="Кол-во_шт"))
 
         sp54_tz = pd.DataFrame()
         if show_pd_sp54 and not st.session_state["df_pd"].empty:
@@ -596,7 +569,7 @@ with tab5:
                 for _, row in bad_tz.iterrows():
                     diff = row["Откл_ОПР_от_ТЗ_(п.п.)"]
                     direction = "превышает ТЗ на" if diff > 0 else "ниже ТЗ на"
-                    msg = f"{row['Тип_планировки']} ({row['Диапазон_м2']} м²): факт ОПР ({row['ОПР_доля_%']}%) {direction} {abs(diff):.1f} п.п. (план ТЗ: {row['Доля_ТЗ_%']}%)."
+                    msg = f"{row['Тип_СП54']} • {row['Формат']} ({row['Диапазон_м2']} м²): факт ОПР ({row['ОПР_доля_%']}%) {direction} {abs(diff):.1f} п.п. (план ТЗ: {row['Доля_ТЗ_%']}%)."
                     insights_for_slides.append(msg)
                     st.warning(f"🔸 **{msg}**")
 
