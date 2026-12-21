@@ -82,8 +82,10 @@ def parse_opr_excel(uploaded_file):
         df_s = df_s.dropna(subset=["От", "До"]).reset_index(drop=True)
         df_s["Полный_тип"] = df_s["Тип_СП54"] + " (" + df_s["Формат"] + ")"
         df_s["Ср_площадь_м2"] = ((df_s["От"] + df_s["До"]) / 2).round(2)
-        df_s["Кол_во_шт"] = (df_s["Доля_ОПР_%"] * 10).round().astype(int)
-        return "summary", df_s[["Полный_тип", "От", "До", "Ср_площадь_м2", "Кол_во_шт"]]
+        df_s["Доля_ОПР_%"] = df_s["Доля_ОПР_%"].round(2)
+        st.session_state["opr_pct_df"] = df_s[["Полный_тип", "От", "До", "Ср_площадь_м2", "Доля_ОПР_%"]].copy()
+        df_s["Кол_во_шт"] = (df_s["Доля_ОПР_%"] * 100).round().astype(int)
+        return "summary_pct", df_s[["Полный_тип", "От", "До", "Ср_площадь_м2", "Кол_во_шт"]]
 
     uploaded_file.seek(0)
     df = pd.read_excel(uploaded_file)
@@ -363,17 +365,17 @@ with tab1:
 
 with tab2:
     st.markdown("#### Ввод и загрузка квартирографии ОПР")
-    col_st1, col_st2 = st.columns([2, 2])
+    col_st1, col_st2, col_st3 = st.columns([2, 2, 1])
     with col_st1:
         opr_stage_name = st.text_input(
-            "Название этапа / очереди (уйдет в примечание презентации):",
+            "Название этапа / очереди (в примечание слайдов):",
             value=st.session_state.get("opr_stage_name", "Этап 1 (Корпуса 1–3)"),
             key="opr_stage_input"
         )
         st.session_state["opr_stage_name"] = opr_stage_name
     with col_st2:
         opr_input_mode = st.selectbox(
-            "Выберите способ ввода / загрузки ОПР:",
+            "Способ ввода / загрузки ОПР:",
             [
                 "1. Сводная таблица (по сетке ТЗ + свои строки)",
                 "2. Поэтажный конструктор (типовые этажи × множитель)",
@@ -381,6 +383,14 @@ with tab2:
             ],
             key="opr_mode_select"
         )
+    with col_st3:
+        opr_total_units = st.number_input(
+            "Всего кв. в ОПР, шт. (для %):",
+            min_value=0, step=10,
+            value=st.session_state.get("opr_total_units", 0),
+            help="Заполните, если загружаете файл ОПР в долях %, чтобы пересчитать точные штуки"
+        )
+        st.session_state["opr_total_units"] = opr_total_units
 
     tz_with_full = make_full_type(st.session_state["df_tz"].dropna(subset=["Тип_СП54", "Формат"]))
 
@@ -457,7 +467,12 @@ with tab2:
             if mode_detected == "floors":
                 st.session_state["df_opr_raw"] = parsed_df
                 st.success(f"Загружено строк ОПР: {len(parsed_df)}")
-            elif mode_detected == "summary":
+            elif mode_detected in ["summary", "summary_pct"]:
+                st.session_state["opr_is_pct_only"] = (mode_detected == "summary_pct")
+                if mode_detected == "summary_pct" and opr_total_units > 0 and "opr_pct_df" in st.session_state:
+                    pdf_p = st.session_state["opr_pct_df"].copy()
+                    pdf_p["Кол_во_шт"] = (pdf_p["Доля_ОПР_%"] / 100.0 * opr_total_units).round().astype(int)
+                    parsed_df = pdf_p[["Полный_тип", "От", "До", "Ср_площадь_м2", "Кол_во_шт"]]
                 st.session_state["df_opr_summary"] = parsed_df
                 valid_s = parsed_df[parsed_df["Кол_во_шт"] > 0]
                 st.session_state["df_opr_raw"] = pd.DataFrame({
@@ -472,10 +487,18 @@ with tab2:
     if not calc_opr.empty:
         calc_opr["Всего_кв"] = calc_opr["Множитель_этажей"] * calc_opr["Кв_на_этаже"]
         calc_opr["Всего_S"] = calc_opr["Всего_кв"] * calc_opr["Площадь_1кв"]
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Всего квартир в ОПР", f"{int(calc_opr['Всего_кв'].sum())} шт.")
-        c2.metric("Общая продаваемая S", f"{calc_opr['Всего_S'].sum():,.1f} м²")
-        c3.metric("Средний лот ОПР", f"{(calc_opr['Всего_S'].sum() / max(calc_opr['Всего_кв'].sum(), 1)):.2f} м²")
+        avg_s = calc_opr["Всего_S"].sum() / max(calc_opr["Всего_кв'].sum(), 1)
+        if st.session_state.get("opr_is_pct_only", False) and opr_total_units == 0:
+            c1, c2 = st.columns([2, 1])
+            c1.info("ℹ️ Файл ОПР загружен в долях %. Укажите «Всего кв. в ОПР» сверху справа, если нужен расчет в штуках и м².")
+            c2.metric("Расчетный средний лот ОПР", f"{avg_s:.2f} м²")
+        else:
+            tot_u = opr_total_units if (st.session_state.get("opr_is_pct_only", False) and opr_total_units > 0) else int(calc_opr["Всего_кв"].sum())
+            tot_area = tot_u * avg_s if (st.session_state.get("opr_is_pct_only", False) and opr_total_units > 0) else calc_opr["Всего_S"].sum()
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Всего квартир в ОПР", f"{tot_u} шт.")
+            c2.metric("Общая продаваемая S", f"{tot_area:,.1f} м²")
+            c3.metric("Средний лот ОПР", f"{avg_s:.2f} м²")
 
 with tab3:
     st.markdown("#### Пакетная загрузка выгрузок TrendAgent (.har)")
